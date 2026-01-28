@@ -1,0 +1,9 @@
+[package]
+name = "simrice"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ahash = "0.8.12"
+indexmap = "2.13.0"
+nalgebra = "0.34.1"
