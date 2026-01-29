@@ -6,7 +6,7 @@ use nalgebra::{
 };
 
 #[derive(Default)]
-/// A [`AHashMap`](ahash::AHashMap) of pins to their labels.
+/// A [`AHashMap`](AHashMap) of pins to their labels. Performant and effective due to weak hashing.
 /// (Does not assert correctness of names or retain a direction)
 pub struct PinMap {
     map: AHashMap<String, usize>,
@@ -36,16 +36,19 @@ impl PinMap {
     }
 }
 
-/// ['ElementKind'] stores the type of element in the network.
+/// [`ElementKind`](ElementKind) stores the type of element in the network.
 /// Only used internally to differentiate between structs.
 pub enum ElementKind {
     Resistor,
     Capacitor,
     Inductor,
+    PNJunctionDiode,
     VoltageSource,
     CurrentSource,
 }
 
+/// [`Stampable`](Stampable) trait defines the required method for stamping elements
+/// onto the nodal matrices.
 pub trait Stampable {
     fn transient_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem, delta_t: f64);
     fn initial_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem);
@@ -478,19 +481,23 @@ impl NewtonRaphsonOptions {
 
     pub fn approximate(
         &self,
-        f: DVector<f64>,
-        j: DMatrix<f64>,
-        nonlinear_currents: DVector<f64>,
+        x: DVector<f64>,
+        a: DMatrix<f64>,
         guess: DVector<f64>,
         current_iter: usize,
     ) {
+        let dx = &a.clone().lu().solve(&x.clone()).unwrap();
+        let new_guess = guess + dx;
+        dbg!(&new_guess);
         if self.max_iterations <= current_iter {
             return;
         }
+        self.approximate(x, a, dx.clone(), current_iter + 1);
     }
 }
 
 pub struct AlgebraicNodalSystem {
+    newton_raphson_options: NewtonRaphsonOptions,
     dim_of_nodes: usize,
     dim_of_voltage_sources: usize,
     conductances: DMatrix<f64>,
@@ -504,13 +511,14 @@ pub struct AlgebraicNodalSystem {
 }
 
 impl AlgebraicNodalSystem {
-    pub fn new(network: &NetworkTopology) -> Self {
+    pub fn new(network: &NetworkTopology, newton_raphson_options: NewtonRaphsonOptions) -> Self {
         let dim_of_nodes = network.size_of_nodes() - 1;
         let dim_of_voltage_sources = network.size_where(|k| {
             matches!(k, ElementKind::VoltageSource) || matches!(k, ElementKind::Inductor)
         });
 
         Self {
+            newton_raphson_options,
             dim_of_nodes,
             dim_of_voltage_sources,
             conductances: DMatrix::zeros(dim_of_nodes, dim_of_nodes),
@@ -666,72 +674,55 @@ impl AlgebraicNodalSystem {
         stack![self.known_currents; self.known_voltages]
     }
 
-    pub fn solve(&mut self) -> DVector<f64> {
+    pub fn solve(&mut self, network: &mut NetworkTopology) -> DVector<f64> {
         let solution = self.jacobian().lu().solve(&self.constants()).unwrap();
         self.clear();
+        for element in network.get_elements_mut() {
+            element.update_state(self, &solution);
+        }
         solution
     }
 }
 
-struct InitialStateAnalysis;
-
-impl InitialStateAnalysis {
-    pub fn analyze(
-        network: &mut NetworkTopology,
-        algebraic_nodal_system: &mut AlgebraicNodalSystem,
-    ) -> DVector<f64> {
-        for element in network.get_elements_mut() {
-            element.initial_stamp(algebraic_nodal_system);
-        }
-        let x = algebraic_nodal_system.solve();
-        for element in network.get_elements_mut() {
-            element.update_state(algebraic_nodal_system, &x);
-        }
-        x
+pub fn initial_state_solve(
+    network_topology: &mut NetworkTopology,
+    algebraic_nodal_system: &mut AlgebraicNodalSystem
+) -> DVector<f64> {
+    for element in network_topology.get_elements_mut() {
+        element.initial_stamp(algebraic_nodal_system);
     }
+    let x = algebraic_nodal_system.solve(network_topology);
+    x
 }
 
-struct TransientAnalysis {
-    delta_t: f64,
+pub fn transient_step(
+    network_topology: &mut NetworkTopology,
+    algebraic_nodal_system: &mut AlgebraicNodalSystem,
+    delta: f64,
+) -> DVector<f64> {
+    for element in network_topology.get_elements_mut() {
+        element.transient_stamp(algebraic_nodal_system, delta);
+    }
+    let x = algebraic_nodal_system.solve(network_topology);
+    x
 }
 
-impl TransientAnalysis {
-    pub fn new(delta_t: f64) -> Self {
-        Self { delta_t }
+pub fn transient_span(
+    network_topology: &mut NetworkTopology,
+    algebraic_nodal_system: &mut AlgebraicNodalSystem,
+    seconds: f64,
+    delta: f64,
+) -> Vec<DVector<f64>> {
+    let mut time_series: Vec<DVector<f64>> = Vec::new();
+    let mut time = 0.0;
+
+    while time < seconds {
+        let x = transient_step(network_topology, algebraic_nodal_system, delta);
+        time_series.push(x);
+        time += delta;
     }
 
-    pub fn step(
-        &self,
-        network: &mut NetworkTopology,
-        algebraic_nodal_system: &mut AlgebraicNodalSystem,
-    ) -> DVector<f64> {
-        for element in network.get_elements_mut() {
-            element.transient_stamp(algebraic_nodal_system, self.delta_t);
-        }
-        let x = algebraic_nodal_system.solve();
-        for element in network.get_elements_mut() {
-            element.update_state(algebraic_nodal_system, &x);
-        }
-        x
-    }
-
-    pub fn span(
-        &self,
-        network: &mut NetworkTopology,
-        algebraic_nodal_system: &mut AlgebraicNodalSystem,
-        seconds: f64,
-    ) -> Vec<DVector<f64>> {
-        let mut time_series: Vec<DVector<f64>> = Vec::new();
-        let mut time = 0.0;
-
-        while time < seconds {
-            let x = self.step(network, algebraic_nodal_system);
-            time_series.push(x);
-            time += self.delta_t;
-        }
-
-        time_series
-    }
+    time_series
 }
 
 macro_rules! element {
@@ -773,10 +764,14 @@ mod tests {
             ),
         ]);
 
-        let mut algebraic_nodal_system = AlgebraicNodalSystem::new(&network);
-        let initial_state =
-            InitialStateAnalysis::analyze(&mut network, &mut algebraic_nodal_system);
-
+        let mut algebraic_nodal_system = AlgebraicNodalSystem::new(
+            &network,
+            NewtonRaphsonOptions {
+                tolerance: 1e-6,
+                max_iterations: 100,
+            }
+        );
+        let initial_state = initial_state_solve(&mut network, &mut algebraic_nodal_system);
         assert_eq!(network.size_of_nodes(), 2);
         assert_eq!(network.size_of_elements(), 2);
         assert_eq!(initial_state[0], 500.0);
@@ -816,20 +811,20 @@ mod tests {
                 (("start", 3), ("end", 0))
             ),
         ]);
-        let mut algebraic_nodal_system = AlgebraicNodalSystem::new(&network);
-        let initial_state =
-            InitialStateAnalysis::analyze(&mut network, &mut algebraic_nodal_system);
+        let mut algebraic_nodal_system = AlgebraicNodalSystem::new(
+            &network,
+            NewtonRaphsonOptions {
+                tolerance: 1e-6,
+                max_iterations: 100
+            }
+        );
+        let initial_state = initial_state_solve(&mut network, &mut algebraic_nodal_system);
+        assert_eq!(network.size_of_nodes(), 4);
+        assert_eq!(network.size_of_elements(), 5);
         assert_eq!(
             &initial_state,
             &DVector::from_vec(vec![5.0, 0.0, 51.0, -0.005, -0.005])
         );
-
-        let transient_analysis = TransientAnalysis::new(0.01);
-        let time_series = transient_analysis.span(&mut network, &mut algebraic_nodal_system, 0.10);
-
-        assert_eq!(time_series.len(), 11);
-        assert_eq!(network.size_of_nodes(), 4);
-        assert_eq!(network.size_of_elements(), 5);
     }
 
     #[test]
@@ -860,13 +855,35 @@ mod tests {
                 (("start", 3), ("end", 0))
             ),
         ]);
-        dbg!(&network.size_of_elements());
-        let mut algebraic_nodal_system = AlgebraicNodalSystem::new(&network);
-        let initial_state =
-            InitialStateAnalysis::analyze(&mut network, &mut algebraic_nodal_system);
-        dbg!(&initial_state);
-        let transient_analysis = TransientAnalysis::new(0.01);
-        let time_series = transient_analysis.span(&mut network, &mut algebraic_nodal_system, 1.0);
-        dbg!(&time_series);
+        let mut algebraic_nodal_system = AlgebraicNodalSystem::new(
+            &network,
+            NewtonRaphsonOptions {
+                tolerance: 1e-6,
+                max_iterations: 100
+            }
+        );
+        let initial_state = initial_state_solve(&mut network, &mut algebraic_nodal_system);
+        let time_series = transient_span(&mut network, &mut algebraic_nodal_system, 1.0, 0.1);
+        assert_eq!(network.size_of_nodes(), 4);
+        assert_eq!(network.size_of_elements(), 4);
+        assert_eq!(&initial_state, &DVector::from_vec(
+            vec![12.0, 12.0, 0.0, 0.0, 0.0, 0.0]
+            )
+        );
+        assert_eq!(time_series.first().unwrap(), &DVector::from_vec(
+            vec![
+                12.0,
+                11.707602339181285,
+                11.695906432748536,
+                -0.001169590643274854,
+                0.001169590643274854
+
+            ]
+            )
+        );
+        assert_eq!(time_series.last().unwrap(), &DVector::from_vec(
+            vec![12.0, 12.0, 12.0, 0.0, 0.0]
+            )
+        );
     }
 }
