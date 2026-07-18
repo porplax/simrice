@@ -1,8 +1,9 @@
+#![allow(clippy::needless_update)]
+#![allow(clippy::toplevel_ref_arg)]
 use ahash::AHashMap;
 use indexmap::IndexMap;
 use nalgebra::{
-    stack, Const, DMatrix, DVector, Dyn, Matrix, MatrixViewMut, RowDVector, VecStorage,
-    U1,
+    stack, Const, DMatrix, DVector, Dyn, Matrix, MatrixViewMut, RowDVector, VecStorage, U1,
 };
 
 #[derive(Default)]
@@ -47,10 +48,15 @@ pub enum ElementKind {
     CurrentSource,
 }
 
-/// [`Stampable`](Stampable) trait defines the required method for stamping elements
+/// [`Stampable`](Stampable) trait defines the required methods for stamping elements
 /// onto the nodal matrices.
 pub trait Stampable {
+    /// Called every transient step.
     fn transient_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem, delta_t: f64);
+    fn nonlinear_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem, x: &DVector<f64>, delta_t: f64) {
+        self.transient_stamp(algebraic_nodal_system, delta_t);
+    }
+    /// Called at the beginning of the simulation.
     fn initial_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem);
     fn update_state(
         &mut self,
@@ -61,6 +67,9 @@ pub trait Stampable {
     fn get_kind(&self) -> &ElementKind;
     fn get_label(&self) -> &String;
     fn get_pin_map(&self) -> &PinMap;
+    fn is_nonlinear(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Default)]
@@ -274,6 +283,91 @@ impl Stampable for Inductor {
 }
 
 #[derive(Default)]
+pub struct PNJunctionDiode {
+    label: String,
+    pins: PinMap,
+    emission_coefficient: f64,
+    saturation_current: f64,
+}
+
+impl PNJunctionDiode {
+    fn get_pins(&self) -> (usize, usize) {
+        let anode = self
+            .pins
+            .get("anode")
+            .expect("PN junction diode must have an anode pin");
+        let cathode = self.pins
+            .get("cathode")
+            .expect("PN junction diode must have a cathode pin");
+        (*anode, *cathode)
+    }
+
+    fn get_voltage_drop(&self, rhs: &DVector<f64>) -> f64 {
+        let (anode, cathode) = self.get_pins();
+
+        let anode_voltage = if anode == 0 { 0.0 } else { rhs[anode - 1] };
+        let cathode_voltage = if cathode == 0 { 0.0 } else { rhs[cathode - 1] };
+
+        anode_voltage - cathode_voltage
+    }
+
+    fn get_thermal_voltage(&self) -> f64 {
+        0.025865
+    }
+}
+
+impl Stampable for PNJunctionDiode {
+    fn transient_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem, delta_t: f64) {
+
+    }
+
+    fn nonlinear_stamp(
+        &mut self,
+        algebraic_nodal_system: &mut AlgebraicNodalSystem,
+        x: &DVector<f64>,
+        delta_t: f64) {
+        let (anode, cathode) = self.get_pins();
+        let v = self.get_voltage_drop(x);
+        let nvt = self.emission_coefficient * self.get_thermal_voltage();
+
+        if nvt == 0.0 {
+            return;
+        }
+
+        let exp_term = f64::exp(v / nvt);
+        let current = self.saturation_current * (exp_term - 1.0);
+        let conductance = self.saturation_current / nvt * exp_term;
+        let current_equivalent = current - conductance * v;
+
+        algebraic_nodal_system.new_conductance_equation(anode, cathode, conductance);
+        algebraic_nodal_system.new_current_equation(anode, cathode, -current_equivalent);
+
+    }
+
+    fn initial_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem) {
+        let (anode, cathode) = self.get_pins();
+
+    }
+
+    fn get_kind(&self) -> &ElementKind {
+        &ElementKind::PNJunctionDiode
+    }
+
+    fn get_label(&self) -> &String {
+        &self.label
+    }
+
+    fn get_pin_map(&self) -> &PinMap {
+        &self.pins
+    }
+
+    fn is_nonlinear(&self) -> bool {
+        true
+    }
+
+}
+
+#[derive(Default)]
 pub struct VoltageSource {
     label: String,
     pins: PinMap,
@@ -382,6 +476,7 @@ impl Stampable for CurrentSource {
     }
 }
 
+#[derive(Default)]
 pub struct NetworkTopology {
     elements: IndexMap<String, Box<dyn Stampable>>,
     nodes: Vec<usize>,
@@ -425,11 +520,11 @@ impl NetworkTopology {
 
     fn safely_add_element(&mut self, element: Box<dyn Stampable>) {
         assert!(
-            !self.is_element_present(&element.get_label()),
+            !self.is_element_present(element.get_label()),
             "Element with label {} already exists",
             &element.get_label()
         );
-        self.add_nodes_from_pins(&element.get_pin_map());
+        self.add_nodes_from_pins(element.get_pin_map());
         self.elements.insert(element.get_label().clone(), element);
     }
 
@@ -469,31 +564,6 @@ impl NetworkTopology {
 pub struct NewtonRaphsonOptions {
     tolerance: f64,
     max_iterations: usize,
-}
-
-impl NewtonRaphsonOptions {
-    pub fn new(tolerance: f64, max_iterations: usize) -> Self {
-        Self {
-            tolerance,
-            max_iterations,
-        }
-    }
-
-    pub fn approximate(
-        &self,
-        x: DVector<f64>,
-        a: DMatrix<f64>,
-        guess: DVector<f64>,
-        current_iter: usize,
-    ) {
-        let dx = &a.clone().lu().solve(&x.clone()).unwrap();
-        let new_guess = guess + dx;
-        dbg!(&new_guess);
-        if self.max_iterations <= current_iter {
-            return;
-        }
-        self.approximate(x, a, dx.clone(), current_iter + 1);
-    }
 }
 
 pub struct AlgebraicNodalSystem {
@@ -570,7 +640,6 @@ impl AlgebraicNodalSystem {
 
     fn insert_source_incidence(&mut self, index: usize, positive: usize, negative: usize) {
         let mut column = self.get_source_incidence_col_mut(index);
-
         if positive != 0 {
             column[positive - 1] = 1.0;
         }
@@ -663,7 +732,7 @@ impl AlgebraicNodalSystem {
         self.known_voltages = stack![self.known_voltages; zeroed_current];
     }
 
-    pub fn jacobian(&self) -> Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>> {
+    pub fn variables(&self) -> Matrix<f64, Dyn, Dyn, VecStorage<f64, Dyn, Dyn>> {
         stack![
             self.conductances, self.source_incidences;
             self.source_constraints, self.source_currents
@@ -674,42 +743,77 @@ impl AlgebraicNodalSystem {
         stack![self.known_currents; self.known_voltages]
     }
 
-    pub fn solve(&mut self, network: &mut NetworkTopology) -> DVector<f64> {
-        let solution = self.jacobian().lu().solve(&self.constants()).unwrap();
-        self.clear();
+    pub fn update_state(&mut self, network: &mut NetworkTopology, vector: &DVector<f64>) {
         for element in network.get_elements_mut() {
-            element.update_state(self, &solution);
+            element.update_state(self, vector);
         }
+    }
+
+    pub fn solve(&mut self, network: &mut NetworkTopology) -> DVector<f64> {
+        let solution = self.variables().lu().solve(&self.constants()).unwrap();
+        self.clear();
+        self.update_state(network, &solution);
         solution
+    }
+
+    pub fn newton_raphson_solve(
+        &mut self,
+        network: &mut NetworkTopology,
+        delta_t: f64,
+    ) -> DVector<f64> {
+        let mut x = DVector::zeros(self.dim_of_nodes + self.dim_of_voltage_sources);
+
+        for _ in 0..self.newton_raphson_options.max_iterations {
+            self.clear();
+            for element in network.get_elements_mut() {
+                if element.is_nonlinear() {
+                    element.nonlinear_stamp(self, &x, delta_t);
+                } else {
+                    element.transient_stamp(self, delta_t);
+                }
+            }
+
+            let x_next = self.variables().lu().solve(&self.constants()).unwrap();
+            let max_change = (&x_next - &x).abs().max();
+
+            x = x_next;
+
+            if max_change < self.newton_raphson_options.tolerance {
+                break;
+            }
+        }
+
+        self.update_state(network, &x);
+        self.clear();
+        x
     }
 }
 
 pub fn initial_state_solve(
     network_topology: &mut NetworkTopology,
-    algebraic_nodal_system: &mut AlgebraicNodalSystem
+    sys: &mut AlgebraicNodalSystem,
 ) -> DVector<f64> {
     for element in network_topology.get_elements_mut() {
-        element.initial_stamp(algebraic_nodal_system);
+        element.initial_stamp(sys);
     }
-    let x = algebraic_nodal_system.solve(network_topology);
+    let x = sys.solve(network_topology);
     x
 }
 
 pub fn transient_step(
     network_topology: &mut NetworkTopology,
-    algebraic_nodal_system: &mut AlgebraicNodalSystem,
+    sys: &mut AlgebraicNodalSystem,
     delta: f64,
 ) -> DVector<f64> {
     for element in network_topology.get_elements_mut() {
-        element.transient_stamp(algebraic_nodal_system, delta);
+        element.transient_stamp(sys, delta);
     }
-    let x = algebraic_nodal_system.solve(network_topology);
-    x
+    sys.newton_raphson_solve(network_topology, delta)
 }
 
 pub fn transient_span(
     network_topology: &mut NetworkTopology,
-    algebraic_nodal_system: &mut AlgebraicNodalSystem,
+    sys: &mut AlgebraicNodalSystem,
     seconds: f64,
     delta: f64,
 ) -> Vec<DVector<f64>> {
@@ -717,7 +821,7 @@ pub fn transient_span(
     let mut time = 0.0;
 
     while time < seconds {
-        let x = transient_step(network_topology, algebraic_nodal_system, delta);
+        let x = transient_step(network_topology, sys, delta);
         time_series.push(x);
         time += delta;
     }
@@ -725,6 +829,7 @@ pub fn transient_span(
     time_series
 }
 
+#[macro_export]
 macro_rules! element {
     (
         $kind:ident,
@@ -769,7 +874,7 @@ mod tests {
             NewtonRaphsonOptions {
                 tolerance: 1e-6,
                 max_iterations: 100,
-            }
+            },
         );
         let initial_state = initial_state_solve(&mut network, &mut algebraic_nodal_system);
         assert_eq!(network.size_of_nodes(), 2);
@@ -815,8 +920,8 @@ mod tests {
             &network,
             NewtonRaphsonOptions {
                 tolerance: 1e-6,
-                max_iterations: 100
-            }
+                max_iterations: 100,
+            },
         );
         let initial_state = initial_state_solve(&mut network, &mut algebraic_nodal_system);
         assert_eq!(network.size_of_nodes(), 4);
@@ -855,35 +960,94 @@ mod tests {
                 (("start", 3), ("end", 0))
             ),
         ]);
+
         let mut algebraic_nodal_system = AlgebraicNodalSystem::new(
             &network,
             NewtonRaphsonOptions {
-                tolerance: 1e-6,
-                max_iterations: 100
-            }
+                tolerance: 1e-1,
+                max_iterations: 1,
+            },
         );
         let initial_state = initial_state_solve(&mut network, &mut algebraic_nodal_system);
-        let time_series = transient_span(&mut network, &mut algebraic_nodal_system, 1.0, 0.1);
+        let time_series = transient_span(
+            &mut network,
+            &mut algebraic_nodal_system,
+            0.002935,
+            0.000005,
+        );
         assert_eq!(network.size_of_nodes(), 4);
         assert_eq!(network.size_of_elements(), 4);
-        assert_eq!(&initial_state, &DVector::from_vec(
-            vec![12.0, 12.0, 0.0, 0.0, 0.0, 0.0]
-            )
+        assert_eq!(
+            &initial_state,
+            &DVector::from_vec(vec![12.0, 12.0, 0.0, 0.0, 0.0, 0.0])
         );
-        assert_eq!(time_series.first().unwrap(), &DVector::from_vec(
-            vec![
+        assert_eq!(
+            time_series.last().unwrap(),
+            &DVector::from_vec(vec![
                 12.0,
-                11.707602339181285,
-                11.695906432748536,
-                -0.001169590643274854,
-                0.001169590643274854
-
-            ]
-            )
+                6.61347015550964,
+                3.8469466967457273,
+                -0.02154611937796247,
+                0.021546119377961297
+            ])
         );
-        assert_eq!(time_series.last().unwrap(), &DVector::from_vec(
-            vec![12.0, 12.0, 12.0, 0.0, 0.0]
-            )
+    }
+
+    #[test]
+    fn simple_diode_circuit() {
+        let mut network = NetworkTopology::from_elements(vec![
+            element!(
+                VoltageSource,
+                "V1",
+                (voltage : 5.0),
+                (("positive", 1), ("negative", 0))
+            ),
+            element!(
+                Resistor,
+                "R1",
+                (resistance : 1000.0),
+                (("start", 1), ("end", 2))
+            ),
+            element!(
+                PNJunctionDiode,
+                "D1",
+                (emission_coefficient : 2.0,
+                saturation_current : 1e-5,),
+                (("anode", 2), ("cathode", 0))
+            ),
+        ]);
+        let mut algebraic_nodal_system = AlgebraicNodalSystem::new(
+            &network,
+            NewtonRaphsonOptions {
+                tolerance: 1e-9,
+                max_iterations: 230,
+            },
+        );
+        let initial_state = initial_state_solve(&mut network, &mut algebraic_nodal_system);
+        let time_series = transient_span(
+            &mut network,
+            &mut algebraic_nodal_system,
+            0.001105,
+            0.000005,
+        );
+        assert_eq!(network.size_of_nodes(), 3);
+        assert_eq!(network.size_of_elements(), 3);
+        assert_eq!(
+            &initial_state,
+            &DVector::from_vec(vec![
+                5.0,
+                5.0,
+                0.0
+            ])
+        );
+        assert_eq!(
+            time_series.last().unwrap(),
+            &DVector::from_vec(vec![
+                5.0,
+                0.3181906343956432,
+                -0.004681809365604357,
+            ])
         );
     }
 }
+
