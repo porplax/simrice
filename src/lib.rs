@@ -53,20 +53,31 @@ pub enum ElementKind {
 pub trait Stampable {
     /// Called every transient step.
     fn transient_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem, delta_t: f64);
-    fn nonlinear_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem, x: &DVector<f64>, delta_t: f64) {
+    /// Called every transient step, for non-linear elements, with the current state of the system.
+    fn nonlinear_stamp(
+        &mut self,
+        algebraic_nodal_system: &mut AlgebraicNodalSystem,
+        x: &DVector<f64>,
+        delta_t: f64,
+    ) {
         self.transient_stamp(algebraic_nodal_system, delta_t);
     }
     /// Called at the beginning of the simulation.
     fn initial_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem);
+    /// Updates the state of the element after each step.
     fn update_state(
         &mut self,
         algebraic_nodal_system: &mut AlgebraicNodalSystem,
         solution: &DVector<f64>,
     ) {
     }
+    /// Returns the kind of element.
     fn get_kind(&self) -> &ElementKind;
+    /// Returns the label of the element.
     fn get_label(&self) -> &String;
+    /// Returns the pin map of the element.
     fn get_pin_map(&self) -> &PinMap;
+    /// Returns whether the element is nonlinear.
     fn is_nonlinear(&self) -> bool {
         false
     }
@@ -296,7 +307,8 @@ impl PNJunctionDiode {
             .pins
             .get("anode")
             .expect("PN junction diode must have an anode pin");
-        let cathode = self.pins
+        let cathode = self
+            .pins
             .get("cathode")
             .expect("PN junction diode must have a cathode pin");
         (*anode, *cathode)
@@ -318,14 +330,14 @@ impl PNJunctionDiode {
 
 impl Stampable for PNJunctionDiode {
     fn transient_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem, delta_t: f64) {
-
     }
 
     fn nonlinear_stamp(
         &mut self,
         algebraic_nodal_system: &mut AlgebraicNodalSystem,
         x: &DVector<f64>,
-        delta_t: f64) {
+        delta_t: f64,
+    ) {
         let (anode, cathode) = self.get_pins();
         let v = self.get_voltage_drop(x);
         let nvt = self.emission_coefficient * self.get_thermal_voltage();
@@ -341,12 +353,10 @@ impl Stampable for PNJunctionDiode {
 
         algebraic_nodal_system.new_conductance_equation(anode, cathode, conductance);
         algebraic_nodal_system.new_current_equation(anode, cathode, -current_equivalent);
-
     }
 
     fn initial_stamp(&mut self, algebraic_nodal_system: &mut AlgebraicNodalSystem) {
         let (anode, cathode) = self.get_pins();
-
     }
 
     fn get_kind(&self) -> &ElementKind {
@@ -364,7 +374,6 @@ impl Stampable for PNJunctionDiode {
     fn is_nonlinear(&self) -> bool {
         true
     }
-
 }
 
 #[derive(Default)]
@@ -627,7 +636,7 @@ impl AlgebraicNodalSystem {
         }
     }
 
-    fn get_source_incidence_col_mut(&mut self, index: usize) -> MatrixViewMut<'_, f64, Dyn, U1> {
+    fn get_source_incidence_column_mut(&mut self, index: usize) -> MatrixViewMut<'_, f64, Dyn, U1> {
         self.source_incidences.column_mut(index)
     }
 
@@ -639,7 +648,7 @@ impl AlgebraicNodalSystem {
     }
 
     fn insert_source_incidence(&mut self, index: usize, positive: usize, negative: usize) {
-        let mut column = self.get_source_incidence_col_mut(index);
+        let mut column = self.get_source_incidence_column_mut(index);
         if positive != 0 {
             column[positive - 1] = 1.0;
         }
@@ -1032,22 +1041,10 @@ mod tests {
         );
         assert_eq!(network.size_of_nodes(), 3);
         assert_eq!(network.size_of_elements(), 3);
-        assert_eq!(
-            &initial_state,
-            &DVector::from_vec(vec![
-                5.0,
-                5.0,
-                0.0
-            ])
-        );
+        assert_eq!(&initial_state, &DVector::from_vec(vec![5.0, 5.0, 0.0]));
         assert_eq!(
             time_series.last().unwrap(),
-            &DVector::from_vec(vec![
-                5.0,
-                0.3181906343956432,
-                -0.004681809365604357,
-            ])
+            &DVector::from_vec(vec![5.0, 0.3181906343956432, -0.004681809365604357,])
         );
     }
 }
-
