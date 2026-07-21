@@ -4,8 +4,8 @@
 - [x] Implement Linear Elements (Current sources, Voltage sources, and Resistors)
 - [x] Implement Dynamic Elements (Inductors, and Capacitors)
 - [ ] Implement Dependent Elements
-- [ ] Add Newton-Raphson Solving
+- [X] Add Newton-Raphson Solving
 - [ ] Improve Documentation
 - [ ] Implement Trapezoidal Integration
-- [ ] Add PN-Junction Diodes (Needs Newton-Raphson)
+- [X] Add PN-Junction Diodes (Needs Newton-Raphson)
 - [X] Refactor Analysis Structures to be Functions.
