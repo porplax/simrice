@@ -5,7 +5,11 @@
 - [x] Implement Dynamic Elements (Inductors, and Capacitors)
 - [ ] Implement Dependent Elements
 - [X] Add Newton-Raphson Solving
-- [ ] Improve Documentation
 - [ ] Implement Trapezoidal Integration
 - [X] Add PN-Junction Diodes (Needs Newton-Raphson)
 - [X] Refactor Analysis Structures to be Functions.
+- [ ] Add Documentation  
+- [ ] Add Controlled Sources (Needs a way to add custom equations)
+- [ ] Refactor `Stampable` code to be more clean
+- [ ] Refactor `NodalMatrix`
+- [ ] Replace `AHashMap` with custom data structure for pins

@@ -2,13 +2,14 @@ pub mod capacitor;
 pub mod current_source;
 pub mod diode;
 pub mod inductor;
+pub mod jfet;
 pub mod resistor;
 pub mod voltage_source;
-
 pub use capacitor::Capacitor;
 pub use current_source::CurrentSource;
 pub use diode::PNJunctionDiode;
 pub use inductor::Inductor;
+pub use jfet::NChannelJFETTransistor;
 pub use resistor::Resistor;
 pub use voltage_source::VoltageSource;
 
@@ -23,6 +24,7 @@ pub enum ElementKind {
     Capacitor,
     Inductor,
     PNJunctionDiode,
+    JFETTransistor,
     VoltageSource,
     CurrentSource,
 }

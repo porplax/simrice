@@ -1,6 +1,6 @@
 use crate::stampable::{
-    Capacitor, CurrentSource, ElementKind, Inductor, PNJunctionDiode, Resistor, Stampable,
-    VoltageSource,
+    Capacitor, CurrentSource, ElementKind, Inductor, NChannelJFETTransistor, PNJunctionDiode, Resistor,
+    Stampable, VoltageSource,
 };
 use crate::{NodalMatrix, PinMap, PinMapBuilder};
 use indexmap::IndexMap;
@@ -140,6 +140,47 @@ impl Circuit {
             gmin,
             ..Default::default()
         }))
+    }
+
+    /// Adds an N-channel JFET using the piecewise Shockley channel model.
+    pub fn add_n_channel_jfet(
+        &mut self,
+        label: &str,
+        beta: f64,
+        pinch_off_voltage: f64,
+        channel_length_modulation: f64,
+        saturation_current: f64,
+        emission_coefficient: f64,
+        gate: usize,
+        drain: usize,
+        source: usize,
+    ) {
+        assert!(
+            beta.is_finite() && beta >= 0.0,
+            "beta must be finite and non-negative"
+        );
+        assert!(
+            pinch_off_voltage.is_finite() && pinch_off_voltage <= 0.0,
+            "an N-channel JFET pinch-off voltage must be finite and non-positive"
+        );
+        assert!(
+            channel_length_modulation.is_finite() && channel_length_modulation >= 0.0,
+            "channel-length modulation must be finite and non-negative"
+        );
+        self.safely_add_element(Box::new(NChannelJFETTransistor {
+            label: label.to_string(),
+            pins: PinMapBuilder::new()
+                .insert("gate", gate)
+                .insert("drain", drain)
+                .insert("source", source)
+                .build(),
+            beta,
+            pinch_off_voltage,
+            channel_length_modulation,
+            saturation_current,
+            emission_coefficient,
+            ..Default::default()
+        }));
     }
 
     pub fn add_voltage_source(

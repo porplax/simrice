@@ -6,9 +6,9 @@ pub mod nodal_matrix;
 pub mod stampable;
 
 use ahash::AHashMap;
-use circuit::Circuit;
 use nalgebra::DVector;
 pub use nodal_matrix::NodalMatrix;
+pub use circuit::Circuit;
 
 #[derive(Default)]
 /// A [`AHashMap`](AHashMap) of pins to their labels. Performant and effective due to weak hashing.
@@ -250,12 +250,17 @@ mod tests {
             0.00572,
             0.000005,
         );
-        println!("{:?}", time_series.last().unwrap());
-        //assert_eq!(circuit.size_of_nodes(), 3);
-        //assert_eq!(circuit.size_of_elements(), 3);
-        //assert_eq!(&initial_state, &DVector::from_vec(vec![5.0, 0.0, -0.005, 0.005]));
-        //assert_eq!(
-        //    time_series.last().unwrap(),
-        //    &DVector::from_vec(vec![5.0, 0.31819063439564316, -0.004681809365604357,])
+        assert_eq!(circuit.size_of_nodes(), 4);
+        assert_eq!(circuit.size_of_elements(), 5);
+        assert_eq!(
+            time_series.last().unwrap(),
+            &DVector::from_vec(vec![
+                5.0,
+                0.30094642307438285,
+                0.12538157767947564,
+                -0.04699053576925617,
+                -0.01099510695153047
+            ])
+        );
     }
 }

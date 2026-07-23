@@ -10,7 +10,7 @@ pub struct PNJunctionDiode {
     pub saturation_current: f64,
     /// Conductance stamped in parallel with the nonlinear P-N junction.
     pub gmin: f64,
-    pub previous_voltage: f64,
+    pub(crate) previous_voltage: f64,
     pub(crate) iteration_voltage: f64,
 }
 
@@ -20,6 +20,7 @@ impl PNJunctionDiode {
     pub const DEFAULT_GMIN: f64 = 1e-12;
     const MAX_EXPONENT: f64 = 40.0;
     const MAX_NEWTON_VOLTAGE_STEP: f64 = 0.1;
+    const THERMAL_VOLTAGE: f64 = 0.025865;
 }
 
 impl Default for PNJunctionDiode {
@@ -58,10 +59,6 @@ impl PNJunctionDiode {
         anode_voltage - cathode_voltage
     }
 
-    fn get_thermal_voltage(&self) -> f64 {
-        0.025865
-    }
-
     fn limit_iteration_voltage(&self, proposed_voltage: f64, nvt: f64) -> f64 {
         // Limit the Newton step first, then cap the exponential argument.
         // This replaces the artificial 0.1 V initial bias and prevents both
@@ -77,7 +74,7 @@ impl PNJunctionDiode {
 impl Stampable for PNJunctionDiode {
     fn transient_stamp(&mut self, nodal_matrix: &mut NodalMatrix, _delta_t: f64) {
         let (anode, cathode) = self.get_pins();
-        let nvt = self.emission_coefficient * self.get_thermal_voltage();
+        let nvt = self.emission_coefficient * Self::THERMAL_VOLTAGE;
 
         if nvt == 0.0 {
             return;
@@ -105,7 +102,7 @@ impl Stampable for PNJunctionDiode {
     }
 
     fn update_nonlinear_state(&mut self, solution: &DVector<f64>) {
-        let nvt = self.emission_coefficient * self.get_thermal_voltage();
+        let nvt = self.emission_coefficient * Self::THERMAL_VOLTAGE;
         if nvt > 0.0 && nvt.is_finite() {
             self.iteration_voltage =
                 self.limit_iteration_voltage(self.get_voltage_drop(solution), nvt);

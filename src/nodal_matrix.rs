@@ -159,6 +159,29 @@ impl NodalMatrix {
         }
     }
 
+    /// Stamps a voltage-controlled current source whose current flows from
+    /// `positive` to `negative` and equals
+    /// `transconductance * (controlling_positive - controlling_negative)`.
+    pub(crate) fn new_voltage_controlled_current_equation(
+        &mut self,
+        positive: usize,
+        negative: usize,
+        controlling_positive: usize,
+        controlling_negative: usize,
+        transconductance: f64,
+    ) {
+        let mut add = |row_node: usize, column_node: usize, value: f64| {
+            if row_node != 0 && column_node != 0 {
+                self.conductances[(row_node - 1, column_node - 1)] += value;
+            }
+        };
+
+        add(positive, controlling_positive, transconductance);
+        add(positive, controlling_negative, -transconductance);
+        add(negative, controlling_positive, -transconductance);
+        add(negative, controlling_negative, transconductance);
+    }
+
     pub(crate) fn new_short_circuit_equation(&mut self, positive: usize, negative: usize) {
         let mut new_row: RowDVector<f64> = RowDVector::zeros(self.dim_of_nodes);
         let mut new_col: DVector<f64> = DVector::zeros(self.dim_of_nodes);
