@@ -1,4 +1,4 @@
-use crate::stampable::{ElementKind, Stampable};
+use crate::topology::{ElementKind, LargeSignalStampable};
 use crate::{NodalMatrix, PinMap};
 use nalgebra::DVector;
 
@@ -141,7 +141,7 @@ impl NChannelJFETTransistor {
     }
 }
 
-impl Stampable for NChannelJFETTransistor {
+impl LargeSignalStampable for NChannelJFETTransistor {
     fn transient_stamp(&mut self, nodal_matrix: &mut NodalMatrix, _delta_t: f64) {
         let (gate, drain, source) = self.get_pins();
         let nvt = self.emission_coefficient * Self::THERMAL_VOLTAGE;

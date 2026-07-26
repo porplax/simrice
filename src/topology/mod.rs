@@ -1,17 +1,13 @@
-pub mod capacitor;
-pub mod current_source;
-pub mod diode;
-pub mod inductor;
-pub mod jfet;
-pub mod resistor;
-pub mod voltage_source;
-pub use capacitor::Capacitor;
-pub use current_source::CurrentSource;
-pub use diode::PNJunctionDiode;
-pub use inductor::Inductor;
-pub use jfet::NChannelJFETTransistor;
-pub use resistor::Resistor;
-pub use voltage_source::VoltageSource;
+pub mod circuit;
+pub mod device;
+
+pub use device::capacitor::Capacitor;
+pub use device::current_source::CurrentSource;
+pub use device::diode::PNJunctionDiode;
+pub use device::inductor::Inductor;
+pub use device::jfet::NChannelJFETTransistor;
+pub use device::resistor::Resistor;
+pub use device::voltage_source::VoltageSource;
 
 use crate::PinMap;
 use crate::nodal_matrix::NodalMatrix;
@@ -29,9 +25,9 @@ pub enum ElementKind {
     CurrentSource,
 }
 
-/// [`Stampable`](Stampable) trait defines the required methods for stamping elements
+/// [`Stampable`](LargeSignalStampable) trait defines the required methods for stamping elements
 /// onto the nodal matrices.
-pub trait Stampable {
+pub trait LargeSignalStampable {
     /// Called every transient step.
     fn transient_stamp(&mut self, nodal_matrix: &mut NodalMatrix, delta_t: f64);
     /// Called at the beginning of the simulation.

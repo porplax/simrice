@@ -1,6 +1,6 @@
 use crate::PinMap;
 use crate::nodal_matrix::NodalMatrix;
-use crate::stampable::{ElementKind, Stampable};
+use crate::topology::{ElementKind, LargeSignalStampable};
 
 #[derive(Default)]
 pub struct Resistor {
@@ -26,7 +26,7 @@ impl Resistor {
     }
 }
 
-impl Stampable for Resistor {
+impl LargeSignalStampable for Resistor {
     fn transient_stamp(&mut self, nodal_matrix: &mut NodalMatrix, _delta_t: f64) {
         self.stamp(nodal_matrix);
     }

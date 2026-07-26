@@ -1,6 +1,6 @@
-use crate::stampable::{
+use crate::topology::{
     Capacitor, CurrentSource, ElementKind, Inductor, NChannelJFETTransistor, PNJunctionDiode, Resistor,
-    Stampable, VoltageSource,
+    LargeSignalStampable, VoltageSource,
 };
 use crate::{NodalMatrix, PinMap, PinMapBuilder};
 use indexmap::IndexMap;
@@ -8,7 +8,7 @@ use nalgebra::DVector;
 
 #[derive(Default)]
 pub struct Circuit {
-    elements: IndexMap<String, Box<dyn Stampable>>,
+    elements: IndexMap<String, Box<dyn LargeSignalStampable>>,
     nodes: Vec<usize>,
 }
 
@@ -20,7 +20,7 @@ impl Circuit {
         }
     }
 
-    pub fn from_elements(elements: Vec<Box<dyn Stampable>>) -> Self {
+    pub fn from_elements(elements: Vec<Box<dyn LargeSignalStampable>>) -> Self {
         let mut topology = Self::new();
         for element in elements {
             topology.add(element);
@@ -48,7 +48,7 @@ impl Circuit {
         self.elements.contains_key(label)
     }
 
-    fn safely_add_element(&mut self, element: Box<dyn Stampable>) {
+    fn safely_add_element(&mut self, element: Box<dyn LargeSignalStampable>) {
         assert!(
             !self.is_element_present(element.get_label()),
             "Element with label {} already exists",
@@ -58,7 +58,7 @@ impl Circuit {
         self.elements.insert(element.get_label().clone(), element);
     }
 
-    pub fn add(&mut self, element: Box<dyn Stampable>) {
+    pub fn add(&mut self, element: Box<dyn LargeSignalStampable>) {
         self.safely_add_element(element);
     }
 
@@ -217,15 +217,15 @@ impl Circuit {
         }))
     }
 
-    pub fn get(&self, label: &str) -> Option<&dyn Stampable> {
+    pub fn get(&self, label: &str) -> Option<&dyn LargeSignalStampable> {
         self.elements.get(label).map(|v| &**v)
     }
 
-    pub fn get_elements(&self) -> impl Iterator<Item = &Box<dyn Stampable>> {
+    pub fn get_elements(&self) -> impl Iterator<Item = &Box<dyn LargeSignalStampable>> {
         self.elements.values()
     }
 
-    pub fn get_elements_mut(&mut self) -> impl Iterator<Item = &mut Box<dyn Stampable>> {
+    pub fn get_elements_mut(&mut self) -> impl Iterator<Item = &mut Box<dyn LargeSignalStampable>> {
         self.elements.values_mut()
     }
 

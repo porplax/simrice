@@ -1,5 +1,5 @@
-use crate::circuit::Circuit;
-use crate::stampable::ElementKind;
+use crate::topology::circuit::Circuit;
+use crate::topology::ElementKind;
 use ahash::AHashMap;
 use nalgebra::{
     Const, DMatrix, DVector, Dyn, Matrix, MatrixViewMut, RowDVector, U1, VecStorage, stack,

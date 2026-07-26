@@ -1,6 +1,6 @@
 use crate::PinMap;
 use crate::nodal_matrix::NodalMatrix;
-use crate::stampable::{ElementKind, Stampable};
+use crate::topology::{ElementKind, LargeSignalStampable};
 use nalgebra::DVector;
 
 #[derive(Default)]
@@ -53,7 +53,7 @@ impl Capacitor {
     }
 }
 
-impl Stampable for Capacitor {
+impl LargeSignalStampable for Capacitor {
     fn transient_stamp(&mut self, nodal_matrix: &mut NodalMatrix, delta_t: f64) {
         let (start, end) = self.get_pins();
         let conductance = self.get_conductance_equivalent(delta_t).unwrap();

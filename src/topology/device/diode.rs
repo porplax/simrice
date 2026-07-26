@@ -1,6 +1,6 @@
 use crate::PinMap;
 use crate::nodal_matrix::NodalMatrix;
-use crate::stampable::{ElementKind, Stampable};
+use crate::topology::{ElementKind, LargeSignalStampable};
 use nalgebra::DVector;
 
 pub struct PNJunctionDiode {
@@ -71,7 +71,7 @@ impl PNJunctionDiode {
     }
 }
 
-impl Stampable for PNJunctionDiode {
+impl LargeSignalStampable for PNJunctionDiode {
     fn transient_stamp(&mut self, nodal_matrix: &mut NodalMatrix, _delta_t: f64) {
         let (anode, cathode) = self.get_pins();
         let nvt = self.emission_coefficient * Self::THERMAL_VOLTAGE;

@@ -1,14 +1,13 @@
 #![allow(clippy::needless_update)]
 #![allow(clippy::toplevel_ref_arg)]
 
-pub mod circuit;
 pub mod nodal_matrix;
-pub mod stampable;
+pub mod topology;
 
 use ahash::AHashMap;
 use nalgebra::DVector;
 pub use nodal_matrix::NodalMatrix;
-pub use circuit::Circuit;
+pub use topology::circuit::Circuit;
 
 #[derive(Default)]
 /// A [`AHashMap`](AHashMap) of pins to their labels. Performant and effective due to weak hashing.
